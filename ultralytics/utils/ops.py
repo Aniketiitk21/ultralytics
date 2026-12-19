@@ -239,10 +239,8 @@ def scale_boxes(
     if not len(boxes):
         return boxes
     if ratio_pad is None:  # calculate from img0_shape
-        gain = min(img1_shape[0] / img0_shape[0], img1_shape[1] / img0_shape[1])  # gain  = old / new
-        new_h, new_w = (max(round(x * gain), 1) for x in img0_shape[:2])  # LetterBox rounds each side
+        pad_y, pad_x, new_h, new_w = letterbox_span(img1_shape, img0_shape)  # LetterBox rounds each side
         gain_y, gain_x = new_h / img0_shape[0], new_w / img0_shape[1]
-        pad_x, pad_y = round((img1_shape[1] - new_w) / 2 - 0.1), round((img1_shape[0] - new_h) / 2 - 0.1)
     else:
         gain_y, gain_x = ratio_pad[0]
         pad_x, pad_y = ratio_pad[1]
@@ -638,9 +636,12 @@ def letterbox_span(shape1: tuple[int, int], shape0: tuple[int, int]) -> tuple[in
     Returns:
         (tuple[int, int, int, int]): Top and left padding, then the height and width of the image content.
     """
-    gain = min(shape1[0] / shape0[0], shape1[1] / shape0[1])
-    h, w = max(round(shape0[0] * gain), 1), max(round(shape0[1] * gain), 1)
-    return round((shape1[0] - h) / 2 - 0.1), round((shape1[1] - w) / 2 - 0.1), h, w
+    (h1, w1), (h0, w0) = shape1[:2], shape0[:2]
+    # LetterBox fits one side exactly without padding. The other side's ratio can be lower when LetterBox rounded it
+    # down with no stride padding (248 * 320 / 2445 = 32.46 -> 32 px), so take the largest ratio that still fits.
+    gain = max(g for g in (h1 / h0, w1 / w0) if max(round(h0 * g), 1) <= h1 and max(round(w0 * g), 1) <= w1)
+    h, w = max(round(h0 * gain), 1), max(round(w0 * gain), 1)
+    return round((h1 - h) / 2 - 0.1), round((w1 - w) / 2 - 0.1), h, w
 
 
 def process_mask(protos, masks_in, bboxes, shape, upsample: bool = False):
@@ -835,11 +836,9 @@ def scale_coords(img1_shape, coords, img0_shape, ratio_pad=None, normalize: bool
     """
     img0_h, img0_w = img0_shape[:2]  # supports both HWC or HW shapes
     if ratio_pad is None:  # calculate from img0_shape
-        img1_h, img1_w = img1_shape[:2]  # supports both HWC or HW shapes
-        gain = min(img1_h / img0_h, img1_w / img0_w)  # gain  = old / new
-        new_h, new_w = (max(round(x * gain), 1) for x in (img0_h, img0_w))  # LetterBox rounds each side
+        top, left, new_h, new_w = letterbox_span(img1_shape, img0_shape)  # supports both HWC or HW shapes
         gain_y, gain_x = new_h / img0_h, new_w / img0_w
-        pad = round((img1_w - new_w) / 2 - 0.1), round((img1_h - new_h) / 2 - 0.1)
+        pad = left, top
     else:
         gain_y, gain_x = ratio_pad[0]
         pad = ratio_pad[1]

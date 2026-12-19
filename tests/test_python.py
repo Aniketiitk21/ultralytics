@@ -1847,6 +1847,26 @@ def test_v26_depth_loss_lower_lambda_penalizes_scale_error_more():
     assert loss_anchored > 5 * max(loss_invariant, 1e-6)
 
 
+def test_letterbox_inverse_rounded_side():
+    """Test predictions map back exactly when LetterBox rounds the unpadded short side down."""
+    from ultralytics.data.augment import LetterBox
+    from ultralytics.utils.ops import letterbox_span, scale_boxes, scale_coords
+
+    # 248 px * 320 / 2445 = 32.46 rounds to a 32 px wide input with no stride padding, so 32 / 248 < 320 / 2445
+    assert letterbox_span((320, 32), (2445, 248)) == (0, 0, 320, 32)
+    assert letterbox_span((1280, 576), (1415, 637)) == (0, 0, 1280, 576)
+    rng = np.random.default_rng(0)
+    for h0, w0 in rng.integers(100, 4000, (500, 2)).tolist():
+        p = LetterBox(new_shape=640, auto=True, stride=32).get_params({"img": np.empty((h0, w0, 3), np.uint8)})
+        w, h = p["new_unpad"]
+        shape = h + p["top"] + p["bottom"], w + p["left"] + p["right"]
+        assert letterbox_span(shape, (h0, w0)) == (p["top"], p["left"], h, w)
+        xy = np.array([[0.2 * w0, 0.3 * h0, 0.8 * w0, 0.9 * h0]])
+        boxes = xy * [w / w0, h / h0, w / w0, h / h0] + [p["left"], p["top"], p["left"], p["top"]]
+        np.testing.assert_allclose(scale_boxes(shape, boxes.copy(), (h0, w0)), xy, atol=1e-3)
+        np.testing.assert_allclose(scale_coords(shape, boxes.reshape(2, 2), (h0, w0)), xy.reshape(2, 2), atol=1e-3)
+
+
 def test_utils_ops():
     """Test utility operations for coordinate transformations and normalizations."""
     from ultralytics.utils.ops import (
