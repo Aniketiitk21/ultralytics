@@ -1666,6 +1666,15 @@ def test_utils_init():
     is_github_action_running()
 
 
+@pytest.mark.parametrize("q", ['"', "'"])
+def test_yaml_flow_quoted_multiline(q):
+    """Test a quoted flow scalar wrapped across lines keeps its ']' and '}' instead of closing the collection early."""
+    assert YAML(f"a: [{q}x] y\n  z{q}, b]\n").parse() == {"a": ["x] y z", "b"]}
+    assert YAML(f"a: {{k: {q}v}} y\n  z{q}}}\n").parse() == {"a": {"k": "v} y z"}}
+    with pytest.raises(ValueError, match="unterminated"):
+        YAML(f"a: [{q}x] y\n").parse()
+
+
 def test_utils_checks(monkeypatch):
     """Test various utility checks for filenames, requirements, image sizes, display capabilities, and versions."""
 

@@ -908,6 +908,8 @@ class YAML:
         for m in cls._FLOW.finditer(text):
             if m[3]:  # comment
                 continue
+            if m[4] and m[4][0] in "\"'":  # quoted scalar not closed yet, so read more lines before any ']' or '}'
+                return -1, toks
             toks.append((m[1], m[2], m[4]))
             depth += (m[2] in {"[", "{"}) - (m[2] in {"]", "}"})
             if not depth:
