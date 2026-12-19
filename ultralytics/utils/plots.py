@@ -43,8 +43,70 @@ def _rtl(text: str) -> str:
         if f := forms.get(u):
             p, n = i > 0 and joins[i - 1], joins[i] and i + 1 < len(units) and units[i + 1] in forms
             units[i] = f.get(("<medial>" if n else "<final>") if p else ("<initial>" if n else "<isolated>"), u)
-    # Reverse into visual order, keeping left-to-right runs such as confidences in reading order
-    return re.sub(r"[0-9A-Za-z\u0660-\u0669\u06f0-\u06f9.,:%+-]+", lambda m: m[0][::-1], "".join(units)[::-1])
+    return _bidi_reorder("".join(units))
+
+
+def _bidi_reorder(text: str) -> str:
+    """Reorder one line of mixed-direction text into visual order with the Unicode bidi algorithm (UAX #9).
+
+    Implements rules P2-P3, W1-W7, N0-N2, I1-I2 and L1-L4 for a single line without explicit embeddings, so a Latin
+    name such as "BMW X5" or a confidence such as "0.95" keeps its reading order inside right-to-left text.
+    """
+    clusters = []  # W1: combining marks share the type and position of the character they follow
+    for c in text:
+        if clusters and unicodedata.bidirectional(c) == "NSM":
+            clusters[-1] += c
+        else:
+            clusters.append(c)
+    t = [unicodedata.bidirectional(c[0]) or "ON" for c in clusters]
+    base = "R" if next((x for x in t if x in {"L", "R", "AL"}), "L") != "L" else "L"
+    t = [base if x == "NSM" else x for x in t]  # a leading mark takes the line direction
+    last = base
+    for i, x in enumerate(t):  # W2-W3: numbers after Arabic letters are Arabic numbers
+        last = x if x in {"L", "R", "AL"} else last
+        t[i] = "AN" if x == "EN" and last == "AL" else "R" if x == "AL" else x
+    for i in range(1, len(t) - 1):  # W4: one separator between two numbers of the same type joins them
+        if t[i - 1] == t[i + 1] and (
+            (t[i] == "CS" and t[i - 1] in {"EN", "AN"}) or (t[i] == "ES" and t[i - 1] == "EN")
+        ):
+            t[i] = t[i - 1]
+    for m in re.finditer(r"T+", "".join("T" if x == "ET" else "-" for x in t)):  # W5: terminators next to numbers
+        if "EN" in t[max(m.start() - 1, 0) : m.start()] + t[m.end() : m.end() + 1]:
+            t[m.start() : m.end()] = ["EN"] * (m.end() - m.start())
+    last = base
+    for i, x in enumerate(t):  # W6-W7: other separators are neutral, European numbers after Latin text are Latin
+        last = x if x in {"L", "R"} else last
+        t[i] = "ON" if x in {"ET", "ES", "CS"} else "L" if x == "EN" and last == "L" else x
+    direction = {"L": "L", "R": "R", "EN": "R", "AN": "R"}  # numbers count as right-to-left for neutrals
+    pairs, stack = [], []
+    for i, c in enumerate(clusters):  # N0: a bracket pair takes the direction of its contents or of the text before it
+        if t[i] == "ON" and c[0] in "([{" and len(stack) < 63:
+            stack.append((c[0], i))
+        elif t[i] == "ON" and c[0] in ")]}":
+            k = next((k for k in range(len(stack) - 1, -1, -1) if stack[k][0] == "([{"[")]}".index(c[0])]), None)
+            if k is not None:
+                pairs.append((stack[k][1], i))
+                del stack[k:]
+    for o, c in sorted(pairs):
+        inside = {direction[x] for x in t[o + 1 : c] if x in direction}
+        if inside:
+            before = next((direction[x] for x in t[o - 1 :: -1] if x in direction), base) if o else base
+            t[o] = t[c] = base if base in inside else before
+    strong = [direction.get(x) for x in t]
+    for i, x in enumerate(strong):  # N1-N2: neutrals between equal directions take it, otherwise the base direction
+        if x is None:
+            prev = next((y for y in strong[i - 1 :: -1] if y), base) if i else base
+            t[i] = strong[i] = prev if prev == next((y for y in strong[i + 1 :] if y), base) else base
+    odd = base == "R"  # I1-I2: right-to-left text and numbers rise one level above the line, Latin in RTL lines two
+    levels = [1 + (x != "R") if odd else (x == "R") + 2 * (x in {"EN", "AN"}) for x in t]
+    trailing = len(clusters) - len("".join(c[0] for c in clusters).rstrip())  # L1: trailing spaces keep line level
+    levels[len(levels) - trailing :] = [int(odd)] * trailing
+    mirror = str.maketrans("()[]{}<>«»", ")(][}{><»«")
+    chars = [c.translate(mirror) if v % 2 else c for c, v in zip(clusters, levels)]  # L4: mirror right-to-left brackets
+    for level in range(max(levels, default=0), 0, -1):  # L2: reverse every run at or above each level, highest first
+        for m in re.finditer(r"1+", "".join("1" if v >= level else "0" for v in levels)):
+            chars[m.start() : m.end()] = chars[m.start() : m.end()][::-1]
+    return "".join(chars)
 
 
 def _font_name(text: str) -> str:

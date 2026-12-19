@@ -1666,6 +1666,20 @@ def test_utils_init():
     is_github_action_running()
 
 
+def test_bidi_reorder_mixed_direction_labels():
+    """Test right-to-left labels keep Latin names, numbers and brackets in Unicode bidi visual order."""
+    from ultralytics.utils.plots import _bidi_reorder
+
+    assert _bidi_reorder("سيارة BMW X5") == "BMW X5 ةرايس"  # Latin run keeps its word order
+    assert _bidi_reorder("سيارة 0.95") == "0.95 ةرايس"  # confidence stays readable
+    assert _bidi_reorder("Toyota Corolla سيارة") == "Toyota Corolla ةرايس"  # Latin first: left-to-right line
+    assert _bidi_reorder("12 حمراء") == "ءارمح 12"  # digits do not set the line direction
+    assert _bidi_reorder("שלום (a b) 1") == "1 (a b) םולש"  # bracket pairs stay around their contents
+    assert _bidi_reorder("سيارة (حمراء)") == "(ءارمح) ةرايس"  # right-to-left brackets are mirrored
+    assert _bidi_reorder("كَلب") == "بلكَ"  # combining marks stay after their letter
+    assert _bidi_reorder("") == ""
+
+
 def test_utils_checks(monkeypatch):
     """Test various utility checks for filenames, requirements, image sizes, display capabilities, and versions."""
 
