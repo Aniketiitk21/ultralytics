@@ -143,8 +143,8 @@ class GMC:
             frame = cv2.GaussianBlur(frame, (3, 3), 1.5)
             frame = cv2.resize(frame, (width // self.downscale, height // self.downscale))
 
-        # Handle first frame initialization
-        if not self.initializedFirstFrame:
+        # Start a new history on the first frame or when the frame size changed (another source, not camera motion)
+        if not self.initializedFirstFrame or self.prevFrame.shape != frame.shape:
             self.prevFrame = frame.copy()
             self.initializedFirstFrame = True
             return H
@@ -201,8 +201,8 @@ class GMC:
         keypoints = self.detector.detect(frame, mask)
         keypoints, descriptors = self.extractor.compute(frame, keypoints)
 
-        # Handle first frame initialization
-        if not self.initializedFirstFrame:
+        # Start a new history on the first frame or when the frame size changed (another source, not camera motion)
+        if not self.initializedFirstFrame or self.prevFrame.shape != frame.shape:
             self.prevFrame = frame.copy()
             self.prevKeyPoints = copy.copy(keypoints)
             self.prevDescriptors = copy.copy(descriptors)

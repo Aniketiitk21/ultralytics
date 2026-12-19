@@ -843,6 +843,23 @@ def test_track_reid_auto_user_detections(tracker_type):
         assert tracks[:, [4, -1]].tolist() == [[previous[0, 4], 0]]
 
 
+@pytest.mark.parametrize("method", ["sparseOptFlow", "orb", "sift", "ecc"])
+def test_gmc_frame_size_change(method):
+    """Test GMC restarts on a frame of another size instead of warping tracks between unrelated images."""
+    from ultralytics.trackers.utils.gmc import GMC
+
+    def scene(seed, w, h):
+        """Smooth random texture of size (h, w, 3)."""
+        noise = (np.random.default_rng(seed).random((h // 10, w // 10)) * 255).astype(np.uint8)
+        return cv2.cvtColor(cv2.resize(noise, (w, h), interpolation=cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR)
+
+    gmc, big = GMC(method=method), scene(0, 1000, 600)
+    gmc.apply(big[100:460, 100:740])
+    assert np.allclose(gmc.apply(big[96:456, 106:746]), [[1, 0, -6], [0, 1, 4]], atol=0.5)  # camera pan is tracked
+    for i in range(1, 13):  # unrelated images of alternating sizes, e.g. tracking an image folder with persist=True
+        assert np.array_equal(gmc.apply(scene(i, *((800, 600), (640, 480))[i % 2])), np.eye(2, 3))
+
+
 @pytest.mark.skipif(not ONLINE, reason="environment is offline")
 @pytest.mark.parametrize("model", ["yolo26n.pt", "yolo26n-obb.pt", "yolo11n-grayscale.pt"])  # seg/pose add no lines
 def test_track_stream(model, tmp_path, solution_assets):
